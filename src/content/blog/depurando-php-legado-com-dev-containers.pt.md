@@ -19,6 +19,34 @@ Essa distinção orientou a criação de um pequeno catálogo de templates de De
 
 O resultado é um [repositório público de templates](https://github.com/guionardo/devcontainer-templates), três templates OCI, um instalador shell e três projetos mínimos testados com breakpoints reais no VS Code. Este artigo explica o design e as verificações que tornaram o resultado confiável.
 
+## O ambiente de desenvolvimento também faz parte do projeto
+
+Imagine uma equipe que mantém uma aplicação escrita para PHP 5.1 enquanto prepara sua migração para PHP 8.5. Executar apenas a versão moderna pode esconder diferenças de comportamento; instalar todas as versões antigas diretamente no computador de cada desenvolvedor pode criar conflitos de bibliotecas e configurações.
+
+Um runtime é o ambiente que efetivamente executa o código, incluindo o interpretador PHP, suas extensões e bibliotecas. Já o ambiente de desenvolvimento inclui também editor, ferramentas de linha de comando, depurador e configuração de acesso ao código-fonte. Essas duas responsabilidades não precisam estar no mesmo container.
+
+[Dev Containers](https://containers.dev/) é uma especificação para descrever ambientes de desenvolvimento baseados em containers. O arquivo `devcontainer.json` informa às ferramentas compatíveis como construir ou selecionar o ambiente, montar o código e configurar a experiência de desenvolvimento. Docker fornece o isolamento dos containers; Docker Compose permite coordenar múltiplos serviços quando necessário. Um template fornece uma configuração inicial reutilizável, que pode ser adaptada a cada projeto.
+
+### Depurar é diferente de apenas executar
+
+Um breakpoint é um ponto de interrupção que permite pausar a execução para inspecionar variáveis, seguir chamadas de funções e compreender o comportamento do programa. [Xdebug](https://xdebug.org/docs/step_debug) é uma extensão do PHP que oferece depuração passo a passo. A extensão PHP Debug do VS Code recebe a conexão do Xdebug e apresenta essas informações ao desenvolvedor.
+
+```mermaid
+sequenceDiagram
+    participant C as Cliente HTTP
+    participant P as Runtime PHP com Xdebug
+    participant E as Editor com PHP Debug
+    C->>P: Requisicao
+    P->>E: Conexao de debug
+    P-->>E: Execucao pausada no breakpoint
+    E->>P: Inspecionar e continuar
+    P-->>C: Resposta
+```
+
+Esse fluxo conceitual explica dois requisitos importantes: o runtime precisa alcançar o depurador pela rede e o editor precisa associar os caminhos dos arquivos executados aos arquivos que o desenvolvedor está editando. O segundo requisito é conhecido como path mapping.
+
+Em uma migração, esses ambientes permitem investigar o comportamento antigo e comparar resultados com o runtime de destino. Não garantem equivalência funcional nem tornam versões sem suporte seguras para produção. O exemplo da equipe é ilustrativo; os testes reais dos templates são apresentados adiante.
+
 ## Um catálogo de templates com um limite claro
 
 O repositório contém configuração de ambiente, verificações técnicas e pequenos exemplos em PHP. O código da aplicação e os testes de regressão de negócio permanecem em seus próprios repositórios.
