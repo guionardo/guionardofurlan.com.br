@@ -4,6 +4,9 @@ Estas instruções se aplicam a todo o repositório, especialmente à criação 
 edição de artigos, páginas, projetos, ferramentas e currículo. Leia também o
 README.md e os arquivos envolvidos antes de editar.
 
+Para criar ou revisar artigos, leia também [docs/EDITORIAL.md](docs/EDITORIAL.md),
+que estabelece o padrão de contextualização, evidências e revisão editorial.
+
 ## Regra editorial obrigatória: português, inglês e espanhol
 
 - Todo conteúdo destinado aos visitantes deve existir em **português brasileiro
