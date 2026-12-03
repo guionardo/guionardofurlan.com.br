@@ -4,7 +4,12 @@ import { z } from 'astro/zod'
 
 export const collections = {
   blog: defineCollection({
-    loader: glob({ pattern: '**/*.md', base: './src/content/blog' }),
+    loader: glob({
+      pattern: '**/*.md',
+      base: './src/content/blog',
+      // Keep collection identity independent of the public, language-scoped slug.
+      generateId: ({ entry }) => entry.replace(/\.md$/, ''),
+    }),
     schema: z.object({
       lang: z.enum(['pt', 'en', 'es']).default('pt'),
       translationKey: z.string().optional(),
