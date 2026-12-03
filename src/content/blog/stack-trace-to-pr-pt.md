@@ -32,6 +32,35 @@ por que construí assim e o que aprendi no caminho.
 
 ---
 
+## O que muda quando a IA tem acesso a ferramentas?
+
+Uma conversa com um modelo de linguagem pode ajudar a interpretar um erro, sugerir hipóteses e explicar código. Um agente de IA acrescenta a capacidade de utilizar ferramentas autorizadas para buscar informações, inspecionar arquivos e executar etapas de uma tarefa. A diferença está no fluxo de trabalho e nas permissões disponíveis, não necessariamente no modelo de linguagem utilizado.
+
+Um stack trace registra a sequência de chamadas associada a uma exceção. Ele ajuda a localizar o problema, mas não representa, sozinho, um diagnóstico completo. Uma API que entrega erros em JSON permite ao agente consultar registros estruturados, filtrar ocorrências e relacioná-las com o código e o ambiente de execução.
+
+Imagine um erro ao abrir um arquivo inexistente. Em vez de receber apenas a mensagem copiada por um desenvolvedor, um agente autorizado pode consultar o registro, localizar a função correspondente no repositório, investigar como o arquivo é distribuído, propor uma alteração e executar testes, quando dispõe dessas ferramentas. Esse exemplo ilustra as possibilidades do fluxo; não significa que todas essas etapas tenham sido automatizadas ou validadas no sistema deste artigo.
+
+```mermaid
+flowchart TD
+    API[API de erros] --> Agent[Agente de IA]
+    Repo[Repositorio de codigo] --> Agent
+    Agent --> Tests[Testes disponiveis]
+    Tests --> PR[Proposta em pull request]
+    PR --> Human[Revisao humana]
+    Human --> Deploy[Deploy autorizado]
+    Deploy --> Evidence[Observacao de novas ocorrencias]
+```
+
+Um pull request (PR) é uma proposta de alteração versionada que pode ser revisada antes de integrar o código. Neste fluxo, o agente propõe; a pessoa responsável decide. O acesso à API de erros não implica permissão para modificar código, executar comandos em produção ou publicar alterações.
+
+### Contexto útil não significa acesso irrestrito
+
+Registros de produção devem ser tratados como dados não confiáveis: mensagens de exceção, parâmetros e cabeçalhos podem conter informações sensíveis ou instruções maliciosas inseridas por terceiros. O agente não deve interpretar esse conteúdo como autorização para executar ações.
+
+A remoção de campos conhecidos reduz a exposição, mas não comprova anonimização: tokens, cookies e dados pessoais também podem aparecer em outros campos ou no próprio traceback. Uma evolução recomendada é adotar uma lista explícita de campos permitidos, sanitização adicional, retenção limitada e credenciais com escopos separados de leitura e atualização. Essas são recomendações, não funcionalidades comprovadas nesta implementação.
+
+A ausência de novas ocorrências após um deploy é um sinal útil, não prova definitiva da correção. É preciso considerar tráfego, cobertura dos testes e as limitações da deduplicação descritas adiante.
+
 ## O problema: erros presos numa tela HTML
 
 O sistema é uma aplicação Django. Os erros de produção eram capturados por um
