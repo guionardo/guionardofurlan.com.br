@@ -4,7 +4,7 @@ import { z } from 'astro/zod'
 
 export const collections = {
   blog: defineCollection({
-    loader: glob({ pattern: '**/*.md', base: './src/content/blog' }),
+    loader: glob({ pattern: '**/*.md', base: './src/content/blog', generateId: ({ entry }) => entry.replace(/\.md$/, ''), }),
     schema: z.object({
       lang: z.enum(['pt', 'en', 'es']).default('pt'),
       translationKey: z.string().optional(),
@@ -21,7 +21,7 @@ export const collections = {
     }),
   }),
   series: defineCollection({
-    loader: glob({ pattern: '**/*.md', base: './src/content/series' }),
+    loader: glob({ pattern: '**/*.md', base: './src/content/series',   generateId: ({ entry }) => entry.replace(/\.md$/, ''), }),
     schema: z.object({
       lang: z.enum(['pt', 'en', 'es']).default('pt'),
       name: z.string(),
@@ -29,7 +29,7 @@ export const collections = {
     }),
   }),
   resume: defineCollection({
-    loader: glob({ pattern: '**/*.md', base: './src/content/resume' }),
+    loader: glob({ pattern: '**/*.md', base: './src/content/resume',  generateId: ({ entry }) => entry.replace(/\.md$/, ''), }),
     schema: z.object({
       lang: z.enum(['pt', 'en', 'es']).default('pt'),
     }),
