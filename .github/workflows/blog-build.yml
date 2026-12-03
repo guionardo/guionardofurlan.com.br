@@ -1,0 +1,23 @@
+name: Blog build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Verify translated article routes
+        run: |
+          test -f dist/blog/firecrawl-self-hosted-k3s/index.html
+          test -f dist/en/blog/firecrawl-self-hosted-k3s/index.html
+          test -f dist/es/blog/firecrawl-self-hosted-k3s/index.html
