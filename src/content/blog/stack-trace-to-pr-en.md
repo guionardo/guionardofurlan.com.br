@@ -32,6 +32,35 @@ built, why I built it that way, and what I learned.
 
 ---
 
+## What changes when AI has access to tools?
+
+A conversation with a language model can help interpret an error, suggest hypotheses, and explain code. An AI agent adds the ability to use authorized tools to retrieve information, inspect files, and perform steps in a task. The difference lies in the workflow and available permissions, not necessarily in the language model itself.
+
+A stack trace records the sequence of calls associated with an exception. It helps locate a problem but is not a complete diagnosis by itself. An API delivering errors in JSON lets the agent query structured records, filter occurrences, and relate them to code and the runtime environment.
+
+Imagine an error while opening a missing file. Instead of receiving only the message pasted by a developer, an authorized agent can query the record, locate the corresponding function in the repository, investigate how the file is distributed, propose a change, and run tests when those tools are available. This example illustrates the workflow's possibilities; it does not mean every step has been automated or validated in the system described here.
+
+```mermaid
+flowchart TD
+    API[Error API] --> Agent[AI agent]
+    Repo[Code repository] --> Agent
+    Agent --> Tests[Available tests]
+    Tests --> PR[Pull request proposal]
+    PR --> Human[Human review]
+    Human --> Deploy[Authorized deploy]
+    Deploy --> Evidence[Observe new occurrences]
+```
+
+A pull request (PR) is a versioned change proposal that can be reviewed before integrating code. In this workflow, the agent proposes; the responsible person decides. Access to the error API does not imply permission to modify code, execute production commands, or deploy changes.
+
+### Useful context does not mean unrestricted access
+
+Production records should be treated as untrusted data: exception messages, parameters, and headers can contain sensitive information or malicious instructions inserted by third parties. The agent must not interpret such content as authorization to perform actions.
+
+Removing known fields reduces exposure but does not demonstrate anonymization: tokens, cookies, and personal data can also appear in other fields or in the traceback itself. A recommended evolution is to adopt an explicit field allowlist, additional sanitization, limited retention, and separate read and update credential scopes. These are recommendations, not validated features of this implementation.
+
+The absence of new occurrences after deployment is a useful signal, not definitive proof of a fix. Traffic, test coverage, and the deduplication limitations described later must also be considered.
+
 ## The problem: errors stuck on an HTML screen
 
 The system is a Django application. Production errors were captured by a
