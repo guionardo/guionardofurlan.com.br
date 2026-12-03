@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 from datetime import date
 from pathlib import Path
 
@@ -81,6 +82,38 @@ seriesOrder: {entry["order"]}
 {body}"""
 
 
+def report_source(source_root: Path) -> None:
+    """Report checkout provenance without fetching or modifying Git state."""
+    def git(*args: str) -> str | None:
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(source_root), *args],
+                capture_output=True, text=True, check=True, timeout=5,
+            )
+            return result.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    print(f"Source: {source_root}")
+    top = git("rev-parse", "--show-toplevel")
+    if top is None or Path(top).resolve() != source_root:
+        print("Git provenance: unavailable (not a source repository checkout)")
+        return
+    branch = git("branch", "--show-current") or "(detached HEAD)"
+    commit = git("rev-parse", "--short", "HEAD") or "unknown"
+    dirty = git("status", "--porcelain", "--", "docs/articles")
+    state = "unknown" if dirty is None else "dirty" if dirty else "clean"
+    print(f"Git source: {branch} @ {commit}; articles: {state}")
+    divergence = git("rev-list", "--left-right", "--count", "HEAD...origin/main")
+    if divergence is not None:
+        ahead, behind = divergence.split()
+        print(f"Relative to local origin/main: ahead={ahead}, behind={behind}")
+    if branch != "main" or state != "clean" or (
+        divergence is not None and divergence.split()[1] != "0"
+    ):
+        print("WARNING: source differs from expected clean main; verify before importing")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, required=True, help="local checkout of guiosoft-k3s-lab")
@@ -90,8 +123,10 @@ def main() -> int:
     args = parser.parse_args()
 
     source_root = args.source.resolve()
+    report_source(source_root)
     catalog = load_catalog(source_root)
-    args.output.mkdir(parents=True, exist_ok=True)
+    if not args.check:
+        args.output.mkdir(parents=True, exist_ok=True)
     changed: list[Path] = []
 
     for entry in sorted(catalog["articles"], key=lambda item: int(item["order"])):
