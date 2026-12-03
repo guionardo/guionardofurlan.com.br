@@ -19,6 +19,28 @@ Este tutorial segue o caminho que validei na bancada com a **NanoPi NEO Air de 8
 
 [Veja a foto da placa na wiki da FriendlyElec](https://wiki.friendlyelec.com/wiki/index.php/File:NanoPi_NEO-AIR-1.jpg).
 
+## Entendendo a placa e o processo de inicialização
+
+A NanoPi NEO Air é um SBC (Single Board Computer), ou computador de placa única: processador, memória RAM, interfaces de comunicação e outros componentes estão integrados em uma pequena placa. Assim como outros computadores embarcados, ela pode executar Linux e hospedar serviços sem precisar de um monitor permanentemente conectado.
+
+A eMMC (embedded MultiMediaCard) é um armazenamento flash integrado à placa, usado aqui para manter o sistema operacional. O microSD, por outro lado, é removível e pode carregar um sistema independente. Essa diferença permite preparar e reparar a instalação interna sem depender de um Debian já funcional na eMMC.
+
+Operação headless significa administrar o computador sem monitor e teclado locais. Neste projeto, o Wi-Fi fornece a conectividade, o DHCP atribui um endereço IP e o SSH (Secure Shell) permite executar comandos remotamente com autenticação por chave.
+
+```mermaid
+flowchart TD
+    PC[Computador Linux] -->|Preparar imagem| SD[MicroSD]
+    SD -->|Primeiro boot e gravacao| EMMC[eMMC]
+    PC -->|SSH pela rede local| SD
+    SD -->|Provisionar sistema interno| EMMC
+    PC -->|SSH apos retirar cartao| EMMC
+    SD -->|Reutilizar para manutencao| Recovery[Recuperacao]
+```
+
+A imagem eflasher combina o ambiente de inicialização do cartão com o mecanismo que grava o sistema na memória interna. O procedimento deste artigo separa essa gravação inicial do provisionamento pela rede e da validação do boot final.
+
+O cartão de manutenção reduz a dependência do sistema instalado, mas não substitui um backup dos dados nem resolve falhas físicas da placa. Como contém configuração da rede Wi-Fi, deve ser guardado em local seguro. O tutorial se limita ao hardware e à imagem testados; outras placas, versões de firmware e kernels podem exigir procedimentos diferentes.
+
 ## 1. Separe o material e baixe a imagem
 
 - NanoPi NEO Air com antena Wi-Fi conectada e fonte microUSB de 5 V / 2 A.
