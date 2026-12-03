@@ -10,6 +10,11 @@ const prefix = lang => lang === 'pt' ? '' : '/' + lang;
 const route = post => prefix(post.lang) + '/blog/' + post.slug + '/';
 const list = value => value == null ? [] : Array.isArray(value) ? value : [value];
 const site = 'https://guionardofurlan.com.br';
+const reservedRoutes = new Set(langs.map(lang => prefix(lang) + '/blog/series/'));
+
+export function isArticleRoute(path) {
+  return /^\/(?:en\/|es\/)?blog\/[^/]+\/$/.test(path) && !reservedRoutes.has(path);
+}
 
 async function markdownFiles(dir) {
   const entries = await readdir(dir, { withFileTypes: true });
@@ -43,6 +48,7 @@ export function validateMetadata(posts) {
   const groups = new Map(), routes = new Map(), orders = new Map();
   for (const post of posts) {
     const url = route(post);
+    if (reservedRoutes.has(url)) errors.push('Reserved article route: ' + url);
     if (routes.has(url)) errors.push('Duplicate route: ' + url + ' (' + routes.get(url).file + ', ' + post.file + ')');
     routes.set(url, post);
     const group = groups.get(post.translationKey) ?? [];
@@ -154,7 +160,7 @@ export async function validateBlog(root = process.cwd()) {
       } catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
     const wanted = new Set(published.filter(p => p.lang === lang).map(route));
-    errors.push(...compareRoutes(wanted, generated, lang + ' HTML'));
+    errors.push(...compareRoutes(wanted, generated.filter(isArticleRoute), lang + ' HTML'));
     const feed = join(dist, prefix(lang).slice(1), 'rss.xml');
     const rss = xml(await readFile(feed, 'utf8'), feed);
     if (!rss.rss?.channel) throw new Error(feed + ': missing channel');
@@ -166,7 +172,7 @@ export async function validateBlog(root = process.cwd()) {
       errors.push(...validatePage(html, post, groups.get(post.translationKey)).map(e => route(post) + ': ' + e));
     } catch (error) { errors.push(route(post) + ': ' + error.message); }
   }
-  const sitemap = (await sitemapRoutes(dist)).filter(r => /^\/(?:en\/|es\/)?blog\/[^/]+\/$/.test(r));
+  const sitemap = (await sitemapRoutes(dist)).filter(isArticleRoute);
   errors.push(...compareRoutes(expected, sitemap, 'sitemap'));
   if (errors.length) throw new Error(errors.join('\n'));
   console.log('PASS: ' + published.length + ' published routes, ' + (posts.length - published.length) + ' drafts excluded; translations, series order, canonical, hreflang, RSS and sitemap validated');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readPost, validateMetadata, validatePage, compareRoutes } from './validate-blog.mjs';
+import { readPost, validateMetadata, validatePage, compareRoutes, isArticleRoute } from './validate-blog.mjs';
 
 const trio = () => ['pt', 'en', 'es'].map(lang => ({
   file: lang + '.md', lang, slug: 'same-slug', translationKey: 'example',
@@ -42,4 +42,21 @@ test('page validation catches broken translated URL', () => {
     '<link rel="alternate" hreflang="es" href="https://guionardofurlan.com.br/es/blog/same-slug/"></head>';
   assert.deepEqual(validatePage(html, posts[0], posts), []);
   assert.match(validatePage(html.replace('/en/blog/same-slug/', '/en/blog/'), posts[0], posts).join(' '), /Invalid hreflang: en/);
+});
+
+test('series indexes are not article routes; unexpected articles still count', () => {
+  for (const prefix of ['', '/en', '/es']) {
+    const base = prefix + '/blog/';
+    const routes = [base, base + 'series/', base + 'series/homelab/', base + 'article/', base + 'draft/'];
+    const filtered = routes.filter(isArticleRoute);
+    assert.deepEqual(filtered, [base + 'article/', base + 'draft/']);
+    assert.deepEqual(compareRoutes(new Set([base + 'article/']), filtered, 'inventory'),
+      ['inventory: unexpected ' + base + 'draft/']);
+  }
+});
+test('reserved series slug is rejected for published posts and drafts', () => {
+  for (const draft of [false, true]) {
+    const posts = trio().map(p => ({ ...p, slug: 'series', draft }));
+    assert.equal(validateMetadata(posts).errors.filter(e => e.startsWith('Reserved article route:')).length, 3);
+  }
 });
