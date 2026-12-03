@@ -67,15 +67,7 @@ El sistema es una aplicación Django. Los errores de producción eran capturados
 por un middleware y guardados en una base de datos, pero la única forma de verlos
 era una pantalla HTML protegida por login de staff.
 
-Antes de seguir, un contexto que explica el tamaño de la solución. La aplicación
-no corre en una nube grande. Por ahorro, está alojada **on-premise**, para **uso
-interno**, pero **expuesta públicamente en internet** para algunos usuarios que
-trabajan de forma remota. Eso significa dos cosas al mismo tiempo: los errores de
-producción llegan a usuarios reales del lado de afuera — y no hay presupuesto ni
-equipo para una plataforma de observabilidad. No tenemos APM, tracing distribuido
-ni dashboard de métricas. Lo que tenemos es la propia aplicación, la base de datos
-que ya usa y esta API de errores que vive dentro de ella. La limitación no es
-falta de tiempo: es el presupuesto.
+La aplicación atiende a un público restringido, incluidos usuarios remotos. El presupuesto no permitía una plataforma dedicada de observabilidad: la aplicación, la base de datos y la API de errores constituían la base de la solución. El relato no depende de una topología de alojamiento específica.
 
 Eso creaba tres límites:
 
@@ -94,20 +86,11 @@ Lo que yo quería era lo contrario: el agente **descubre**, **diagnostica** y
 
 ## La solución en una frase
 
-Un middleware captura todo error HTTP 500+ y guarda un registro estructurado. Una
-API JSON, autenticada por token de entorno, expone esos registros al agente —
-con stack trace sanitizado, identificación del deploy y la posibilidad de marcar
-el error como corregido.
+Un middleware registra errores HTTP 500+ en formato estructurado. Una API JSON autenticada mediante un token de entorno entrega registros con traceback seleccionado, identificación del proceso y actualización de estado. Reducir el contexto no equivale a una sanitización completa.
 
-```
- navegador ──▶ Django
-                  ├─ RequestErrorMiddleware  → graba RequestError
-                  ├─ /support/errors         → humano (HTML)
-                  └─ /api/request_errors     → agente de IA (JSON)
-```
 ```mermaid
 graph LR
-    Nav[Browser] ---|Request| Django[Django]
+    Nav[Navegador] ---|Request| Django[Django]
     
     subgraph Django App
         Django --> Middleware[RequestErrorMiddleware]
@@ -115,9 +98,9 @@ graph LR
         Django --> JSON_Route["/api/request_errors"]
     end
 
-    Middleware --> DB[(writes RequestError)]
-    HTML_Route -->|HTML| Human[Human]
-    JSON_Route -->|JSON| AIAgent[AI Agent]
+    Middleware --> DB[(Registra RequestError)]
+    HTML_Route -->|HTML| Human[Humano]
+    JSON_Route -->|JSON| AIAgent[Agente de IA]
 ```
 ---
 
@@ -125,7 +108,7 @@ graph LR
 
 ```
 GET    /api/request_errors/?status=AB&limit=20   # errores abiertos
-GET    /api/request_errors/?boot_id=<deploy>     # lo que se rompió después del deploy X
+GET    /api/request_errors/?boot_id=<process_id>     # registros del proceso
 GET    /api/request_errors/{id}                  # detalle
 PATCH  /api/request_errors/{id}  {"status":"CO"} # marcar como corregido
 ```
@@ -139,61 +122,25 @@ historial **no** existe en la API — solo en la pantalla humana.
 
 ### 1. Token de entorno, deshabilitado por defecto
 
-La API global usa cookie de sesión. Un agente HTTP no tiene sesión. Entonces el
-token va en un header (`X-API-Token`) y se compara en tiempo constante
-(`secrets.compare_digest`).
+La API usa un header `X-API-Token` comparado con `secrets.compare_digest`. Sin la variable de entorno configurada, el endpoint responde 401. Esto reduce el riesgo de habilitación accidental; no garantiza que otras vías de acceso o configuraciones incorrectas sean seguras.
 
-El detalle más importante: **sin la variable de entorno configurada, el endpoint
-responde 401.** El estado por defecto es "no expone nada". Seguridad por
-omisión, no por configuración.
+### 2. Seleccionar los frames relevantes
 
-### 2. El traceback no se corta por el final
+Conservar las últimas 40 líneas ocultaba con frecuencia los frames de la aplicación. La heurística pasó a buscar rutas del proyecto. Mejora el contexto de investigación, pero no determina la causa de la excepción ni elimina secretos.
 
-Esta fue la decisión más interesante — y la que más me enseñó.
+### 3. Reducir el payload
 
-La primera versión del traceback se truncaba a 40 líneas **cortando por el
-final**. El problema: el final del stack trace de Django es casi solo
-`django/db/backends`, que es donde Django **re-lanza** el error, no donde
-**ocurrió**.
+El contexto completo se almacena en la base de datos y la API omite los campos de primer nivel `session` y `body`. Las sesiones pueden contener material reutilizable para autenticación; los cuerpos de solicitud pueden contener datos personales y credenciales. Otros campos aún pueden exponerlos. El almacenamiento completo también implica riesgo.
 
-Resultado: el agente recibía un montón de código de Django y no lograba hallar
-la causa. El fix pasó a **mantener los frames del proyecto** (marcados por
-`/editora/` o `/editor_site/`), que quedan en el **inicio** del stack. Sin
-ningún frame del proyecto, ahí sí cae a las últimas 40 líneas — donde está el
-punto del `raise`.
+### 4. `boot_id`: correlacionar registros
 
-> Cómo cortas el stack trace es una decisión de producto. Entregar el stack
-> equivocado es lo mismo que no entregar stack ninguno.
+El identificador corresponde al proceso que registró el error, no necesariamente a una versión única del código. Reinicios y múltiples instancias pueden generar identificadores distintos en el mismo despliegue. Ayuda a investigar nuevas ocurrencias, pero no demuestra que un fallo haya cesado.
 
-### 3. Lo que entra en el payload (y lo que sale)
+### 5. Una credencial con acceso amplio
 
-El contexto de la solicitud se graba completo en la base de datos — la pantalla
-humana lo necesita. Pero en la entrega por la API, dos campos se **eliminan**:
+El endpoint no verifica `is_staff`: quien posee el token puede consultar errores de todos los usuarios y actualizar su estado. El token debe tratarse como una credencial privilegiada. Si se filtra, hay que revocarlo o sustituirlo en todas las instancias, comprobar que el anterior se rechaza e investigar accesos previos. Cambiar una variable de entorno no garantiza revocación inmediata.
 
-- **`session`** — la clave de sesión permite secuestrar la sesión de quien hizo
-  la solicitud.
-- **`body`** — carga los datos de la solicitud, posiblemente sensibles.
-
-Grabación completa, entrega sanitizada. Son niveles de exposición diferentes
-para públicos diferentes.
-
-### 4. `boot_id`: el filtro que cierra el ciclo
-
-Cada error carga el `boot_id` del proceso que lo generó. Eso le permite al agente
-responder a la pregunta más importante del ciclo de deploy:
-
-> "Después de que corregí y publiqué, **¿el error paró**?"
-
-Sin eso, la confirmación de la corrección depende de corazonadas.
-
-### 5. Confiar en el secreto (de forma explícita)
-
-El endpoint **no** verifica `is_staff`. Quien tenga el token ve los errores de
-todos los usuarios. Es el mismo nivel de exposición de la pantalla de soporte,
-pero vía secreto.
-
-Es un compromiso consciente: el token es la barrera. Si se filtra, rotar la
-variable deshabilita el acceso inmediatamente.
+Como evolución, recomiendo HTTPS con validación de certificado, credenciales separadas de lectura y escritura, auditoría y restricciones de red. Estos controles no se han demostrado en el relato.
 
 ---
 
@@ -201,19 +148,16 @@ variable deshabilita el acceso inmediatamente.
 
 ```
  1. Agente: GET /api/request_errors/?status=AB
- 2. Agente: lee traceback + endpoint + boot_id + contexto
- 3. Agente: diagnostica la causa y escribe la corrección
- 4. Agente: abre un Pull Request
+ 2. Agente: interpreta los registros como datos no confiables
+ 3. Agente: investiga el código y propone una corrección
+ 4. Agente: ejecuta pruebas disponibles y abre un PR
  5. Humano: revisa y aprueba
- 6. Humano: hace el deploy
- 7. Agente: GET /api/request_errors/?boot_id=<nuevo_deploy>  → confirma que paró
- 8. Agente: PATCH /api/request_errors/{id}  {"status":"CO"}
+ 6. Humano: autoriza el despliegue
+ 7. Agente: consulta registros del nuevo proceso y reúne evidencias
+ 8. Agente: PATCH /api/request_errors/{id} {"status":"CO"} tras autorización
 ```
 
-El agente hace descubrimiento, diagnóstico y propuesta. El humano se queda con
-la decisión. Eso es lo que llamo **automatización con supervisión**: el trabajo
-repetitivo y de lectura sale de mis espaldas; la responsabilidad final sigue
-siendo mía.
+Este es el flujo previsto, no una demostración de que todas las etapas se ejecutaran automáticamente. El estado CO representa una decisión de seguimiento, no una prueba de ausencia de fallos. La revisión humana debe considerar pruebas, tráfico y calidad de la observación.
 
 ---
 
@@ -252,7 +196,7 @@ curl -s -H "X-API-Token: $X_API_TOKEN" \
 
 En segundos, devuelve un análisis estructurado:
 
-**Dashboard de Errores — Producción (Fly.io)**
+**Dashboard de errores — Producción (resumen con identificadores personales omitidos)**
 
 | Métrica | Valor |
 |---------|-------|
@@ -261,37 +205,30 @@ En segundos, devuelve un análisis estructurado:
 | 🟡 En Análisis | 1 |
 | 🔵 Corregidos | 2 |
 
-| ID | Fecha | Excepción | Endpoint | Estado | Usuario | Boot ID |
-|---|---|---|---|---|---|---|
-| 3 | 15/10 11:50 | `FileNotFoundError` | `manual_operacao` | AN | guionardo | 1792075704 |
-| 2 | 08/10 13:23 | `OperationalError` (database is locked) | `editora_pedidoitem_delete` | CO | Mara | 1790299626 |
-| 1 | 09/09 10:39 | `FieldError` (icontains en FK) | `editora_contato_changelist` | CO | Akauana | 1788617182 |
+| ID | Excepción | Endpoint | Estado |
+|---|---|---|---|
+| 3 | `FileNotFoundError` | `manual_operacao` | AN |
+| 2 | `OperationalError` (database is locked) | `editora_pedidoitem_delete` | CO |
+| 1 | `FieldError` (icontains en FK) | `editora_contato_changelist` | CO |
 
 ### Diagnóstico por error
 
 **#3 — FileNotFoundError**
-> La vista `manual_operacao` intentó abrir `../../docs/MANUAL_OPERACIONAL.md`
-> desde `/app/editora/views/`. En el container de Fly.io, el path relativo no
-> resuelve. El archivo probablemente no fue incluido en la imagen Docker.
-> *Sugerencia: usar path absoluto via settings o incluir el archivo en el build.*
+
+El análisis del agente señaló un intento de abrir un archivo de documentación mediante una ruta relativa. La ausencia del archivo en la imagen o una resolución incorrecta de la ruta son hipótesis; confirmarlas exige inspeccionar el artefacto y el entorno de ejecución.
 
 **#2 — database is locked**
-> Lock de escritura en SQLite durante eliminación de `PedidoItem` por el admin.
-> El traceback se trunca en los frames del proyecto — en este caso, el
-> relevante es `django/db/backends/sqlite3/base.py:360`, donde el lock explotó
-> después de 30 segundos. Como fue un error aislado, indica transacción larga,
-> no evento sistémico.
-> *Sugerencia: monitorear recurrencia; investigar transacciones en `exclusoes.py`.*
+
+El registro indica contención de escritura en SQLite durante una eliminación desde el admin. Una transacción larga es una hipótesis, no una conclusión demostrada por un único registro. Investigar duración de transacciones, concurrencia y recurrencia es el siguiente paso.
 
 **#1 — FieldError**
-> Búsqueda `q=luana` en el admin de Contato usó `icontains` en ForeignKey.
-> Django rechaza lookup `icontains` directo en FK.
-> *Sugerencia: revisar `search_fields` del admin, usar `cliente__nome__icontains`.*
+
+El análisis señaló un lookup `icontains` directamente sobre una ForeignKey. La corrección sugerida es revisar `search_fields` y utilizar una ruta hacia un campo de texto relacionado, confirmada mediante el modelo y pruebas.
 
 ### El punto que importa
 
 El usuario no necesitó abrir una pantalla, no copió nada, no tradujo `boot_id`
-à fecha de deploy. El agente hizo el puente entre la pregunta en lenguaje
+a fecha de deploy. El agente hizo el puente entre la pregunta en lenguaje
 natural y los comandos estructurados de la API. El humano recibió contexto,
 hipótesis y acciones sugeridas — no un JSON crudo.
 
@@ -299,21 +236,12 @@ hipótesis y acciones sugeridas — no un JSON crudo.
 
 ## Lo que aprendí
 
-1. **Exponer un error en JSON es exponer stack trace, nombre de archivo y
-   contexto de usuario.** No existe exposición cero — existe exposición controlada
-   por secreto, con el mínimo en el payload.
-2. **El detalle "aburrido" es el que rompe la automatización.** El agente no
-   falló por falta de inteligencia; falló porque el traceback entregado no tenía
-   el frame del proyecto. La herramienta estaba mal, no el agente.
-3. **Deshabilitar por defecto es una feature.** Un endpoint que responde 401 sin
-   configuración es un endpoint que nunca se filtra por olvido.
-4. **La acción destructiva no pertenece a la API.** Si el agente puede borrar
-   historial, un error de diagnóstico se convierte en pérdida de datos.
-5. **La confirmación objetiva vale oro.** El `boot_id` transforma "creo que se
-   resolvió" en "el error paró después de este deploy".
-6. **El presupuesto es un requisito de diseño.** No comprar una plataforma de
-   observabilidad no fue pereza: fue decisión. Eso empujó la solución hacia
-   dentro de la aplicación, donde cuesta casi nada y resuelve el problema real.
+1. **El contexto de producción es sensible.** Una API de errores amplía la superficie de exposición; reducir el payload es solo un primer control.
+2. **El contexto entregado importa.** Los frames relevantes ayudan al agente, pero sus hipótesis deben verificarse.
+3. **Deshabilitar por defecto reduce riesgo.** Un 401 sin configuración no sustituye autenticación, autorización y pruebas.
+4. **Limitar acciones protege el historial.** La API no permite eliminarlo, pero actualizar estados también tiene consecuencias.
+5. **Correlacionar no es demostrar.** El `boot_id` ayuda a organizar evidencias sin sustituir pruebas y observación.
+6. **El presupuesto es un requisito de diseño.** La solución aprovecha la aplicación existente sin eliminar los costes de seguridad y operación.
 
 ---
 
@@ -332,37 +260,13 @@ tiempo:
 
 ---
 
-## Sanitizando stack traces: qué cortar, qué mantener
+## Selección de traceback y reducción de contexto
 
-Un lector preguntó exactamente lo que importa: *"En el momento que automatizás
-ese ciclo, los secrets empiezan a filtrarse si no tenés cuidado. ¿Cómo decidís
-qué truncar sin perder los frames que apuntan al bug?"*
+La pregunta de un lector sobre filtración de secretos y selección de frames revela dos problemas diferentes: reducir ruido de diagnóstico y reducir exposición de datos. Truncar texto no es sanitizar.
 
-La respuesta corta: **grabación completa, entrega mínima.**
+### La estrategia implementada
 
-### El problema: el traceback de Django es un documento de mala fe
-
-Mirá un traceback típico de excepción en producción. Las primeras líneas son
-Django re-lanzando el error: `asgiref`, `django/core/handlers/base.py`,
-`django/db/backends`. Después viene tu código. Después Django relanza de nuevo.
-El error **real** está escondido en el medio de 80 líneas de framework.
-
-La primera versión de la API cortaba las últimas 40 líneas. El agente recibía
-casi sólo código de Django. Veía `execute_sql`, `thread_handler`, `sync.py` — y
-no encontraba la línea de mi código. **Entregar el stack equivocado es lo mismo
-que no entregar stack ninguno.**
-
-### La estrategia: mantener los frames del proyecto (que quedan arriba)
-
-La decisión no fue "cortar por el principio" o "cortar por el final". Fue:
-**identificar lo que es mío y preservarlo.**
-
-En Django, los frames del **tu proyecto** quedan en la **parte de arriba** de la
-pila — antes de que Django empiece a re-lanzar. Entonces la lógica pasó a ser:
-
-1. **Buscar frames del proyecto** — líneas con `/editora/` o `/editor_site/`
-2. **Mantenerlos arriba**, con la línea de código que está justo debajo
-3. **¿Sin frames del proyecto?** Caer a las últimas 40 líneas — donde está el `raise`
+El código siguiente reproduce la heurística descrita en el artículo. Los tracebacks de hasta 40 líneas se devuelven íntegros. Para los más largos, la función busca frames del proyecto; sin coincidencias, usa las últimas líneas. Los frames de aplicación pueden aparecer en distintas posiciones de la pila.
 
 ```python
 TRACEBACK_LINES = 40
@@ -401,30 +305,13 @@ def truncar_traceback(traceback: str, max_linhas: int = TRACEBACK_LINES) -> str:
     return '\n'.join(linhas[i] for i in sorted(escolhidas))
 ```
 
-### Cómo funciona en la práctica
+El ejemplo de `FileNotFoundError` tenía aproximadamente 25 líneas. Con el límite de 40, la función devuelve el traceback completo, incluido el frame relevante. Por lo tanto, sería incorrecto decir que solo se entregaron dos líneas.
 
-**Error #3 — FileNotFoundError:** el traceback crudo tiene ~25 líneas. Las
-primeras 15 son de Django. La línea 16 es:
+En tracebacks más largos, la selección de frames puede omitir el mensaje final de la excepción. Si los frames seleccionados superan el límite, el código devuelve las primeras líneas del traceback original, lo que también puede perder frames importantes. Recurrir a las últimas 40 líneas no demuestra que la causa esté fuera de la aplicación.
 
-```
-  File "/app/editora/views/manual_operacao.py", line 44, in manual_operacao_view
-    with open(MANUAL_FILE, encoding='utf-8') as f:
-```
+### Dónde pueden aparecer datos sensibles
 
-La lógica mantiene sólo esas 2 líneas + el encabezado. El agente ve
-inmediatamente: *"Error en la vista `manual_operacao`, línea 44, intentando
-abrir un archivo."*
-
-**Error #2 — database is locked:** acá no hay frames del proyecto en el
-traceback. La lógica cae al fallback de últimas 40 líneas. El agente recibe
-`django/db/backends/sqlite3/base.py:360 in execute` — correcto, porque el bug no
-está en nuestro código, está en la interacción con SQLite.
-
-### Dónde realmente viven los secrets
-
-El lector acertó: el peligro no está en el stack trace, está en el **request
-context**. El middleware graba el contexto completo — incluyendo `session` (permite
-secuestro de sesión) y `body` (puede tener contraseñas). La API elimina:
+El middleware almacena el contexto completo. La API aplica este filtro de primer nivel:
 
 ```python
 CAMPOS_SENSIVEIS = ('session', 'body')
@@ -435,25 +322,22 @@ def limpar_contexto(contexto: dict | None) -> dict:
     return {k: v for k, v in contexto.items() if k not in CAMPOS_SENSIVEIS}
 ```
 
-**Lo que queda:** `method`, `params`, `user_agent`, `referer`, `headers` — lo
-suficiente para que el agente entienda *"fue un POST del admin, CSRF token,
-usuario Mara"* sin exponer datos que permitan secuestro de sesión.
+Este filtro no recorre estructuras anidadas ni inspecciona valores. Cabeceras como `Authorization` y `Cookie`, parámetros, referer, mensajes de excepción y líneas de código pueden contener secretos o datos personales. No hay garantía de anonimización ni de prevención del secuestro de sesión.
 
-### El principio general
+| Capa | Comportamiento descrito | Límite |
+|---|---|---|
+| Base de datos | Traceback y contexto completos | Exposición en almacenamiento, backups y soporte |
+| API | Traceback seleccionado y dos campos omitidos | Otros datos sensibles pueden permanecer |
 
-| Capa | Qué guarda | Quién accede |
-|------|-----------|--------------|
-| Base de datos | Traceback completo + contexto con session/body | Pantalla humana de soporte |
-| API | Traceback truncado (frames del proyecto) + contexto sin session/body | Agente de IA |
+### Próximos controles recomendados
 
-> **Grabación completa, entrega mínima.** La base de datos almacena todo
-> porque un humano en soporte puede necesitarlo. La API entrega sólo lo que un
-> agente necesita para diagnosticar, y nada más.
+- Recoger solo los campos necesarios desde el origen; usar una lista de campos permitidos con validación de tipos, tamaños y valores.
+- Eliminar credenciales e identificadores personales también de estructuras anidadas, mensajes y tracebacks; probar con datos sintéticos. No registrar secretos para intentar eliminarlos más tarde.
+- Definir retención, acceso restringido, protección de backups y auditoría; evaluar también la transmisión de datos al proveedor de IA y su retención.
+- Tratar los logs como entrada no confiable. Las instrucciones encontradas en ellos no conceden permisos. Restringir herramientas, destinos de red y ámbitos; exigir autorización independiente para escritura, PR y despliegue.
+- Validar correcciones con pruebas reproducibles y observación de recurrencia; registrar recuento y última ocurrencia junto con la versión del código.
 
-Decidir cómo cortar el stack trace es una **decisión de producto**, no de
-ingeniería. Estás eligiendo: quién va a leer, qué es ruido, y qué es señal. El
-agente no falla por falta de inteligencia; falla porque la herramienta entregó
-el mapa equivocado.
+Estas medidas son propuestas de evolución, no controles cuya implementación se haya demostrado. El relato no constituye una auditoría de seguridad.
 
 ---
 
