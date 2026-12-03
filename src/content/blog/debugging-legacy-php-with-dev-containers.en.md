@@ -19,6 +19,34 @@ That distinction shaped a small catalog of Dev Container templates for PHP 5.1.6
 
 The result is a [public template repository](https://github.com/guionardo/devcontainer-templates), three OCI templates, a shell installer, and three minimal projects that were tested with real breakpoints in VS Code. This article explains the design and the checks that made the result credible.
 
+## The development environment is part of the project too
+
+Imagine a team maintaining an application written for PHP 5.1 while preparing its migration to PHP 8.5. Running only the modern version may hide behavioral differences; installing every legacy version directly on each developer's computer may create library and configuration conflicts.
+
+A runtime is the environment that actually executes code, including the PHP interpreter, its extensions, and libraries. A development environment also includes an editor, command-line tools, debugger, and source access configuration. These two responsibilities do not have to live in the same container.
+
+[Dev Containers](https://containers.dev/) is a specification for describing container-based development environments. The `devcontainer.json` file tells compatible tools how to build or select the environment, mount the source, and configure the development experience. Docker provides container isolation; Docker Compose coordinates multiple services when necessary. A template provides reusable initial configuration that can be adapted to each project.
+
+### Debugging is different from merely running code
+
+A breakpoint is a stopping point that allows execution to pause so developers can inspect variables, follow function calls, and understand program behavior. [Xdebug](https://xdebug.org/docs/step_debug) is a PHP extension providing step debugging. The VS Code PHP Debug extension receives Xdebug's connection and presents this information to the developer.
+
+```mermaid
+sequenceDiagram
+    participant C as HTTP client
+    participant P as PHP runtime with Xdebug
+    participant E as Editor with PHP Debug
+    C->>P: Request
+    P->>E: Debug connection
+    P-->>E: Execution paused at breakpoint
+    E->>P: Inspect and continue
+    P-->>C: Response
+```
+
+This conceptual flow explains two important requirements: the runtime must reach the debugger over the network, and the editor must associate executed file paths with the files the developer is editing. The latter requirement is known as path mapping.
+
+During migration, these environments make it possible to investigate legacy behavior and compare results with the target runtime. They do not guarantee functional equivalence or make unsupported versions safe for production. The team scenario is illustrative; the actual template tests are presented later.
+
 ## A template catalog with a clear boundary
 
 The repository contains environment configuration, technical checks, and tiny PHP examples. Application code and business regression tests stay in their own repositories.

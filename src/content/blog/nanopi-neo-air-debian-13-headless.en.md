@@ -19,6 +19,28 @@ This guide follows the procedure I tested on the **8 GB NanoPi NEO Air** with **
 
 [See the board photo on the FriendlyElec wiki](https://wiki.friendlyelec.com/wiki/index.php/File:NanoPi_NEO-AIR-1.jpg).
 
+## Understanding the board and its boot process
+
+The NanoPi NEO Air is a single-board computer (SBC): its processor, RAM, communication interfaces, and other components are integrated into a small board. Like other embedded computers, it can run Linux and host services without a permanently connected monitor.
+
+The eMMC (embedded MultiMediaCard) is flash storage integrated into the board, used here to hold the operating system. The microSD card, by contrast, is removable and can carry an independent system. This distinction makes it possible to prepare and repair the internal installation without relying on an already functional Debian system on the eMMC.
+
+Headless operation means administering a computer without a local monitor or keyboard. In this project, Wi-Fi provides connectivity, DHCP assigns an IP address, and SSH (Secure Shell) allows remote command execution with key-based authentication.
+
+```mermaid
+flowchart TD
+    PC[Linux computer] -->|Prepare image| SD[MicroSD]
+    SD -->|First boot and flashing| EMMC[eMMC]
+    PC -->|SSH over local network| SD
+    SD -->|Provision internal system| EMMC
+    PC -->|SSH after removing card| EMMC
+    SD -->|Reuse for maintenance| Recovery[Recovery]
+```
+
+The eflasher image combines the card's boot environment with the mechanism that writes the system to internal storage. The procedure in this article separates initial flashing from network provisioning and final boot verification.
+
+The maintenance card reduces dependence on the installed system, but does not replace a data backup or address physical board failures. Because it contains Wi-Fi configuration, it should be stored securely. This guide is limited to the tested hardware and image; other boards, firmware versions, and kernels may require different procedures.
+
 ## 1. Gather the hardware and download the image
 
 - A NanoPi NEO Air with its Wi-Fi antenna connected and a 5 V / 2 A micro-USB power supply.

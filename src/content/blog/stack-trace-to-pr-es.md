@@ -32,6 +32,35 @@ construí, por qué lo construí así y qué aprendí en el camino.
 
 ---
 
+## ¿Qué cambia cuando la IA tiene acceso a herramientas?
+
+Una conversación con un modelo de lenguaje puede ayudar a interpretar un error, sugerir hipótesis y explicar código. Un agente de IA añade la capacidad de utilizar herramientas autorizadas para buscar información, inspeccionar archivos y ejecutar etapas de una tarea. La diferencia reside en el flujo de trabajo y los permisos disponibles, no necesariamente en el modelo de lenguaje utilizado.
+
+Un stack trace registra la secuencia de llamadas asociada a una excepción. Ayuda a localizar el problema, pero no representa por sí solo un diagnóstico completo. Una API que entrega errores en JSON permite al agente consultar registros estructurados, filtrar ocurrencias y relacionarlas con el código y el entorno de ejecución.
+
+Imagina un error al abrir un archivo inexistente. En lugar de recibir únicamente el mensaje copiado por un desarrollador, un agente autorizado puede consultar el registro, localizar la función correspondiente en el repositorio, investigar cómo se distribuye el archivo, proponer un cambio y ejecutar pruebas cuando dispone de esas herramientas. Este ejemplo ilustra las posibilidades del flujo; no significa que todas esas etapas se hayan automatizado o validado en el sistema de este artículo.
+
+```mermaid
+flowchart TD
+    API[API de errores] --> Agent[Agente de IA]
+    Repo[Repositorio de codigo] --> Agent
+    Agent --> Tests[Pruebas disponibles]
+    Tests --> PR[Propuesta en pull request]
+    PR --> Human[Revision humana]
+    Human --> Deploy[Despliegue autorizado]
+    Deploy --> Evidence[Observacion de nuevas ocurrencias]
+```
+
+Un pull request (PR) es una propuesta de cambio versionada que puede revisarse antes de integrar el código. En este flujo, el agente propone; la persona responsable decide. El acceso a la API de errores no implica permiso para modificar código, ejecutar comandos en producción o desplegar cambios.
+
+### Un contexto útil no significa acceso ilimitado
+
+Los registros de producción deben tratarse como datos no confiables: los mensajes de excepción, parámetros y cabeceras pueden contener información sensible o instrucciones maliciosas introducidas por terceros. El agente no debe interpretar ese contenido como autorización para ejecutar acciones.
+
+Eliminar campos conocidos reduce la exposición, pero no demuestra anonimización: tokens, cookies y datos personales también pueden aparecer en otros campos o en el propio traceback. Una evolución recomendada es adoptar una lista explícita de campos permitidos, sanitización adicional, retención limitada y credenciales con ámbitos separados de lectura y actualización. Son recomendaciones, no funcionalidades validadas en esta implementación.
+
+La ausencia de nuevas ocurrencias después de un despliegue es una señal útil, no una prueba definitiva de la corrección. También deben considerarse el tráfico, la cobertura de pruebas y las limitaciones de deduplicación descritas más adelante.
+
 ## El problema: errores atrapados en una pantalla HTML
 
 El sistema es una aplicación Django. Los errores de producción eran capturados

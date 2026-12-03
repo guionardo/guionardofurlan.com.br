@@ -19,6 +19,38 @@ Quería tres cosas: telemetría en vivo en Home Assistant, una CLI que pudiera
 automatizar y un protocolo que pudiera implementarse en cualquier lenguaje. El
 resultado fue [`supervise-mon`](https://github.com/guionardo/supervise-mon).
 
+## ¿Por qué integrar un UPS con un sistema de monitorización?
+
+Un sistema de alimentación ininterrumpida (UPS) mantiene los equipos alimentados por baterías cuando falla la red eléctrica, dentro de sus límites de capacidad y autonomía. La telemetría permite seguir información como tensión, carga de la batería, consumo y estado de alimentación.
+
+En un homelab, estos datos pueden ayudar a detectar cortes eléctricos, observar tendencias y generar alertas antes de que se agote la batería. Home Assistant es una plataforma de automatización del hogar que permite reunir información de distintos equipos y utilizarla en paneles y automatizaciones.
+
+Sin embargo, conectar un UPS por USB no significa necesariamente conocer el formato de los mensajes que intercambia con el ordenador. Un protocolo define las reglas de esa comunicación: qué bytes enviar, cómo interpretar las respuestas y cómo comprobar su integridad.
+
+### Ingeniería inversa: descubrir sin adivinar
+
+Cuando la documentación es insuficiente, la ingeniería inversa permite investigar el comportamiento de un sistema existente para comprender sus interfaces. Dos enfoques se complementaron en este proyecto:
+
+- **Análisis estático:** examinar archivos, configuraciones y símbolos de los binarios sin ejecutar el programa.
+- **Análisis dinámico:** observar el programa en ejecución, incluidas las llamadas al sistema capturadas por `strace` y los datos intercambiados con el equipo.
+
+Comprender una secuencia de bytes no basta para garantizar que una medición sea correcta. También es necesario identificar unidades, escalas y significado de los campos, comparando los resultados con referencias independientes.
+
+### ¿Qué función cumple NUT?
+
+[Network UPS Tools (NUT)](https://networkupstools.org/) es un conjunto de herramientas para monitorizar equipos de alimentación mediante interfaces comunes. En lugar de exigir que cada consumidor comprenda el protocolo propietario del fabricante, una integración puede proporcionar los valores en un formato conocido. [Home Assistant dispone de una integración NUT](https://www.home-assistant.io/integrations/nut/) para consumir esta información.
+
+```mermaid
+flowchart LR
+    UPS[UPS Ragtech] -->|USB serial| Driver[supervise-mon]
+    Driver --> Data[Telemetria normalizada]
+    Data --> NUT[Interfaz NUT]
+    NUT --> HA[Home Assistant]
+    Data --> CLI[Terminal]
+```
+
+El objetivo de este proyecto es leer e integrar la telemetría, no modificar el firmware, los circuitos eléctricos ni controlar la salida de alimentación del equipo. El artículo describe el camino validado para el modelo probado, sin asumir compatibilidad automática con toda la línea de UPS.
+
 ## El mapa escondido en el XML
 
 El paquete propietario, Supervise 8.9.2, tenía binarios ELF con símbolos
