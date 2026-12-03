@@ -15,6 +15,35 @@ Quando comecei a usar ferramentas de IA para pesquisar informações na web, sur
 
 Eu já tinha o Firecrawl rodando em Docker Compose. Em vez de reinstalá-lo do zero, escolhi esse serviço como o primeiro workload real da migração para K3s. O objetivo não era simplesmente trocar o runtime, mas tornar a operação reproduzível.
 
+## O que é Firecrawl e por que ele é útil?
+
+O [Firecrawl](https://www.firecrawl.dev/) é uma ferramenta de coleta de conteúdo da web com uma API HTTP. Ele funciona como uma camada entre as páginas de um site e os sistemas que precisam consumir suas informações.
+
+Uma requisição HTTP convencional retorna HTML, frequentemente acompanhado de menus, scripts, banners e elementos de navegação. Em sites que dependem de JavaScript, parte do conteúdo pode nem estar presente no HTML inicial. Com Firecrawl, é possível renderizar páginas quando necessário, extrair o conteúdo principal e obter Markdown, preservando elementos como títulos, listas e links. Isso reduz o trabalho de implementar e manter extratores específicos para cada site.
+
+Existem três operações conceitualmente diferentes:
+
+- **Scrape:** extrair o conteúdo de uma URL conhecida, como um artigo ou uma vaga.
+- **Map:** descobrir URLs de um site sem necessariamente extrair o conteúdo de cada página.
+- **Crawl:** percorrer várias páginas relacionadas e coletar seu conteúdo, dentro dos limites definidos.
+
+Por exemplo, uma aplicação que precise consultar a documentação de uma biblioteca pode descobrir as páginas relevantes, coletar seu conteúdo e indexá-lo para busca. Um agente de IA pode receber esse material como contexto para responder perguntas sobre a biblioteca. O Firecrawl não é o modelo de linguagem nem o banco vetorial: ele fornece a matéria-prima para essas etapas.
+
+```mermaid
+flowchart LR
+    Web[Site e páginas HTML] --> FC[Firecrawl]
+    FC --> MD[Markdown e metadados]
+    MD --> App[Aplicação ou pipeline]
+    App --> Index[Busca e indexação]
+    App --> AI[Agente ou LLM]
+```
+
+Outros usos incluem acompanhar mudanças em documentação técnica, comparar informações públicas de produtos e extrair descrições de vagas. No último exemplo, o programa recebe a URL de uma vaga, solicita seu conteúdo ao Firecrawl e depois identifica tecnologias, senioridade e requisitos de idioma. Essa classificação é responsabilidade do programa consumidor, não uma garantia da extração.
+
+Hospedar essa camada no meu próprio cluster permite compartilhar o serviço entre aplicações, controlar sua configuração e exposição de rede e reduzir a dependência de uma API comercial de scraping. Em troca, assumo o custo de computação, manutenção e segurança. Nem todos os sites permitem ou suportam coleta automatizada, e nem todos os recursos da oferta cloud estão disponíveis em qualquer instalação self-hosted. Neste artigo, a operação efetivamente validada foi o scrape de uma página, retornando Markdown.
+
+Para conhecer as operações disponíveis, consulte a [documentação oficial do Firecrawl](https://docs.firecrawl.dev/).
+
 ## Uma aplicação, cinco componentes
 
 O Firecrawl não é apenas uma API HTTP. A stack que migrei tem cinco Deployments: API, Playwright, PostgreSQL/NuQ, Redis e RabbitMQ.

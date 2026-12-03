@@ -15,6 +15,35 @@ When I started using AI tools for web research, I needed a way to turn pages int
 
 I already had Firecrawl running in Docker Compose. Rather than reinstalling it from scratch, I selected it as the first real workload for my K3s migration. The goal was not simply to change runtimes, but to make operations reproducible.
 
+## What is Firecrawl, and why is it useful?
+
+[Firecrawl](https://www.firecrawl.dev/) is a web content collection tool exposed through an HTTP API. It sits between website pages and the systems that need to consume their information.
+
+A conventional HTTP request returns HTML, often mixed with menus, scripts, banners, and navigation. On JavaScript-dependent sites, some content may not even exist in the initial HTML. Firecrawl can render pages when necessary, extract the main content, and return Markdown while preserving headings, lists, and links. This reduces the need to build and maintain site-specific extractors.
+
+Three operations serve different purposes:
+
+- **Scrape:** extract content from a known URL, such as an article or job posting.
+- **Map:** discover URLs on a website without necessarily extracting every page.
+- **Crawl:** follow related pages and collect their content within configured limits.
+
+For example, an application could discover relevant library documentation pages, collect their content, and index it for search. An AI agent could then receive this material as context for answering questions about the library. Firecrawl is neither the language model nor the vector database: it supplies the input for those stages.
+
+```mermaid
+flowchart LR
+    Web[Website and HTML pages] --> FC[Firecrawl]
+    FC --> MD[Markdown and metadata]
+    MD --> App[Application or pipeline]
+    App --> Index[Search and indexing]
+    App --> AI[Agent or LLM]
+```
+
+Other uses include tracking changes in technical documentation, comparing public product information, and extracting job descriptions. For the latter, a program receives a job URL, retrieves its content through Firecrawl, and then identifies technologies, seniority, and language requirements. Classification is the consuming program's responsibility, not a guarantee of extraction.
+
+Hosting this layer in my own cluster lets applications share the service, gives me control over configuration and network exposure, and reduces reliance on commercial scraping APIs. In exchange, I take on computing, maintenance, and security costs. Not every website permits or supports automated collection, and cloud features are not necessarily available in every self-hosted deployment. The operation actually validated in this article was scraping a page and receiving Markdown.
+
+See the [official Firecrawl documentation](https://docs.firecrawl.dev/) for available operations.
+
 ## One application, five components
 
 The stack consists of five Deployments: the API, Playwright, PostgreSQL/NuQ, Redis, and RabbitMQ.
