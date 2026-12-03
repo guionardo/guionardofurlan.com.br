@@ -8,7 +8,7 @@ draft: false
 lang: es
 translationKey: homelab-firecrawl
 seriesKey: homelab-k3s
-seriesOrder: 8
+seriesOrder: 9
 ---
 
 Cuando empecé a utilizar herramientas de IA para investigar en la web, surgió la necesidad de transformar páginas en contenido procesable por aplicaciones sin depender de una API comercial para cada extracción.

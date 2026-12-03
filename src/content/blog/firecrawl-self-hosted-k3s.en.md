@@ -8,7 +8,7 @@ draft: false
 lang: en
 translationKey: homelab-firecrawl
 seriesKey: homelab-k3s
-seriesOrder: 8
+seriesOrder: 9
 ---
 
 When I started using AI tools for web research, I needed a way to turn pages into content that applications could process without relying on a commercial API for every extraction.
