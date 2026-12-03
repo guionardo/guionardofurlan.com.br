@@ -98,7 +98,7 @@ A série Homelab Kubernetes tem fontes editoriais em `guionardo/guiosoft-k3s-lab
 7. Abra PR com escopo claro, fontes consultadas, validações efetivamente executadas e pendências. Não faça merge ou deploy sem autorização. Confirme a publicação no ambiente real após o deploy.
 8. Documentação exclusivamente interna não exige build, conforme AGENTS.md.
 
-A validação manual das rotas é obrigatória até existir uma verificação automatizada equivalente. Preserve o fluxo de publicação pelo Cloudflare e o fluxo de propostas por issue já existente; não crie um pipeline paralelo.
+O build executa `npm run validate:blog` após o Astro para conferir metadados, traduções, ordem das séries, rotas HTML, canonical, hreflang, RSS e sitemap. Use `npm run test:blog` para testar o validador e `npm run validate:blog` para repetir a checagem sobre um build existente. A revisão visual de Mermaid, links do corpo e qualidade editorial continua manual. Preserve o fluxo de publicação pelo Cloudflare e o fluxo de propostas por issue já existente; não crie um pipeline paralelo.
 
 ## 9. Checklist editorial
 
