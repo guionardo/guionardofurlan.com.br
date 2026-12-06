@@ -53,6 +53,56 @@ services:
 
 Las tablas de prueba `clientes` y `produtos` usan ese charset. Sus datos incluyen nombres, ciudades y descripciones con acentos, como `João da Silva`, `Márcia Gonçalves` y `Luís Araújo`. Antes de los inserts, el cliente usa `SET NAMES utf8mb4`, para que el servidor interprete correctamente los literales enviados.
 
+### Crear la base y las tablas
+
+El siguiente bloque prepara un laboratorio reproducible. Eliminar las tablas es una operación destructiva; usa este procedimiento solo en una base de prueba:
+
+```sql
+CREATE DATABASE IF NOT EXISTS laboratorio_collation
+  CHARACTER SET latin1 COLLATE latin1_swedish_ci;
+
+ALTER DATABASE laboratorio_collation
+  CHARACTER SET latin1 COLLATE latin1_swedish_ci;
+
+USE laboratorio_collation;
+
+DROP TABLE IF EXISTS clientes;
+DROP TABLE IF EXISTS produtos;
+
+CREATE TABLE clientes (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  nome VARCHAR(120) NOT NULL,
+  cidade CHAR(40) NOT NULL,
+  observacao TEXT,
+  PRIMARY KEY (id)
+) CHARACTER SET latin1 COLLATE latin1_swedish_ci;
+
+CREATE TABLE produtos (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  descricao CHAR(100) NOT NULL,
+  categoria VARCHAR(60) NOT NULL,
+  PRIMARY KEY (id)
+) CHARACTER SET latin1 COLLATE latin1_swedish_ci;
+```
+
+Después, carga los datos usando una conexión configurada como UTF-8. El servidor convierte al charset de las columnas los caracteres que `latin1` puede representar:
+
+```sql
+SET NAMES utf8mb4;
+
+INSERT INTO clientes (nome, cidade, observacao) VALUES
+  ('João da Silva', 'São Paulo', 'Cliente ativo; comunicação por e-mail.'),
+  ('Márcia Gonçalves', 'Belo Horizonte', 'Prefere atendimento no período da manhã.'),
+  ('Luís Araújo', 'Foz do Iguaçu', 'Endereço confirmado na última atualização.');
+
+INSERT INTO produtos (descricao, categoria) VALUES
+  ('Café torrado e moído - 500 g', 'Alimentos'),
+  ('Açúcar cristal - pacote econômico', 'Alimentos'),
+  ('Pão de queijo congelado', 'Alimentos');
+```
+
+Este es el punto de partida de la prueba: las tablas usan `latin1`, pero los literales enviados por la conexión usan UTF-8. El guion simple es intencional; el guion tipográfico (`–`) no forma parte del conjunto `latin1`.
+
 ## Qué ocurre con una tabla
 
 La prueba aislada guarda un snapshot de `clientes`, comprueba la collation original, ejecuta `ALTER TABLE` y compara los valores antes y después:

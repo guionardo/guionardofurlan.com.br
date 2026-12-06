@@ -53,6 +53,56 @@ services:
 
 As tabelas de teste `clientes` e `produtos` são criadas com esse charset. Os dados incluem nomes, cidades e descrições com acentos, como `João da Silva`, `Márcia Gonçalves` e `Luís Araújo`. Antes dos inserts, o cliente usa `SET NAMES utf8mb4`, para que o servidor interprete corretamente os literais enviados.
 
+### Criar o database e as tabelas
+
+O bloco abaixo prepara um laboratório reproduzível. A remoção das tabelas é destrutiva; use este roteiro somente em um database de teste:
+
+```sql
+CREATE DATABASE IF NOT EXISTS laboratorio_collation
+  CHARACTER SET latin1 COLLATE latin1_swedish_ci;
+
+ALTER DATABASE laboratorio_collation
+  CHARACTER SET latin1 COLLATE latin1_swedish_ci;
+
+USE laboratorio_collation;
+
+DROP TABLE IF EXISTS clientes;
+DROP TABLE IF EXISTS produtos;
+
+CREATE TABLE clientes (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  nome VARCHAR(120) NOT NULL,
+  cidade CHAR(40) NOT NULL,
+  observacao TEXT,
+  PRIMARY KEY (id)
+) CHARACTER SET latin1 COLLATE latin1_swedish_ci;
+
+CREATE TABLE produtos (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  descricao CHAR(100) NOT NULL,
+  categoria VARCHAR(60) NOT NULL,
+  PRIMARY KEY (id)
+) CHARACTER SET latin1 COLLATE latin1_swedish_ci;
+```
+
+Em seguida, carregue os dados usando uma conexão configurada como UTF-8. O servidor converte para o charset das colunas os caracteres que `latin1` consegue representar:
+
+```sql
+SET NAMES utf8mb4;
+
+INSERT INTO clientes (nome, cidade, observacao) VALUES
+  ('João da Silva', 'São Paulo', 'Cliente ativo; comunicação por e-mail.'),
+  ('Márcia Gonçalves', 'Belo Horizonte', 'Prefere atendimento no período da manhã.'),
+  ('Luís Araújo', 'Foz do Iguaçu', 'Endereço confirmado na última atualização.');
+
+INSERT INTO produtos (descricao, categoria) VALUES
+  ('Café torrado e moído - 500 g', 'Alimentos'),
+  ('Açúcar cristal - pacote econômico', 'Alimentos'),
+  ('Pão de queijo congelado', 'Alimentos');
+```
+
+Esse é o ponto de partida do teste: as tabelas estão em `latin1`, mas os literais enviados pela conexão estão em UTF-8. O hífen simples é intencional; o travessão tipográfico (`–`) não pertence ao conjunto `latin1`.
+
 ## O que acontece com uma tabela
 
 O teste isolado salva um snapshot de `clientes`, consulta a collation original, executa o `ALTER TABLE` e compara os valores antes e depois:

@@ -53,6 +53,56 @@ services:
 
 The test tables `clientes` and `produtos` use that charset. Their data includes accented names, cities and descriptions such as `João da Silva`, `Márcia Gonçalves` and `Luís Araújo`. Before the inserts, the client uses `SET NAMES utf8mb4`, so the server interprets the submitted literals correctly.
 
+### Creating the database and tables
+
+The following block prepares a reproducible lab. Dropping the tables is destructive; use this procedure only in a test database:
+
+```sql
+CREATE DATABASE IF NOT EXISTS laboratorio_collation
+  CHARACTER SET latin1 COLLATE latin1_swedish_ci;
+
+ALTER DATABASE laboratorio_collation
+  CHARACTER SET latin1 COLLATE latin1_swedish_ci;
+
+USE laboratorio_collation;
+
+DROP TABLE IF EXISTS clientes;
+DROP TABLE IF EXISTS produtos;
+
+CREATE TABLE clientes (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  nome VARCHAR(120) NOT NULL,
+  cidade CHAR(40) NOT NULL,
+  observacao TEXT,
+  PRIMARY KEY (id)
+) CHARACTER SET latin1 COLLATE latin1_swedish_ci;
+
+CREATE TABLE produtos (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  descricao CHAR(100) NOT NULL,
+  categoria VARCHAR(60) NOT NULL,
+  PRIMARY KEY (id)
+) CHARACTER SET latin1 COLLATE latin1_swedish_ci;
+```
+
+Then load the data using a connection configured as UTF-8. The server converts characters that `latin1` can represent to the charset of the columns:
+
+```sql
+SET NAMES utf8mb4;
+
+INSERT INTO clientes (nome, cidade, observacao) VALUES
+  ('João da Silva', 'São Paulo', 'Cliente ativo; comunicação por e-mail.'),
+  ('Márcia Gonçalves', 'Belo Horizonte', 'Prefere atendimento no período da manhã.'),
+  ('Luís Araújo', 'Foz do Iguaçu', 'Endereço confirmado na última atualização.');
+
+INSERT INTO produtos (descricao, categoria) VALUES
+  ('Café torrado e moído - 500 g', 'Alimentos'),
+  ('Açúcar cristal - pacote econômico', 'Alimentos'),
+  ('Pão de queijo congelado', 'Alimentos');
+```
+
+This is the starting point for the test: the tables use `latin1`, while the literals sent by the connection use UTF-8. The plain hyphen is intentional; the typographic dash (`–`) is not part of the `latin1` character set.
+
 ## What happens to a table
 
 The isolated test saves a snapshot of `clientes`, checks the original collation, runs `ALTER TABLE`, and compares the values before and after:
