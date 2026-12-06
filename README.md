@@ -83,6 +83,11 @@ Documentação: [skills do Claude Code](https://code.claude.com/docs/en/skills) 
 
 Requer Node.js 22.12 ou superior.
 
+Neste ambiente, o `node` padrão de `/Users/guionardo/.local/bin/node` pode
+ser um shim do Hermes (`v22.23.2`), abaixo do mínimo exigido pelo Astro atual.
+Para os builds do site, use o Node do Homebrew em `/opt/homebrew/bin/node`
+(`v26.13.1`), por exemplo com `PATH=/opt/homebrew/bin:$PATH npm run build`.
+
 ```sh
 npm ci
 npm run dev
