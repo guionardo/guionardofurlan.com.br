@@ -213,6 +213,52 @@ uv run conversor-collation.py --help
 
 Esse recurso evita duplicar a dependência em um `requirements.txt`; ele não transforma o script em uma migração segura por si só.
 
+## O que muda em tabelas realmente grandes
+
+Em uma conversão de charset, o MariaDB precisa transformar os valores textuais de cada linha. Quando o encoding muda, `CONVERT TO CHARACTER SET` pode reconstruir a tabela; não é apenas uma troca de metadados. A estratégia efetiva depende do engine e da versão. ([InnoDB Online DDL — MariaDB](https://mariadb.com/docs/server/server-usage/storage-engines/innodb/innodb-online-ddl/innodb-online-ddl-overview), [InnoDB Online DDL — MySQL](https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-operations.html))
+
+Os algoritmos têm custos diferentes:
+
+- `COPY` cria uma estrutura nova e copia as linhas; pode consumir muito I/O e espaço.
+- `INPLACE` usa otimizações do engine, mas não significa necessariamente que nenhuma reconstrução ocorrerá.
+- `NOCOPY` e `INSTANT` não são alternativas gerais para conversão de charset.
+
+Em versões recentes do MariaDB, alguns cenários podem aceitar `ALGORITHM=COPY` com `LOCK=NONE`, mantendo DML concorrente durante grande parte da cópia. Isso não elimina a reconstrução nem o consumo de espaço: há uma etapa final que precisa de lock exclusivo. Teste a combinação de algoritmo, lock, engine e versão no mesmo ambiente da produção; não presuma que `ALGORITHM=INPLACE, LOCK=NONE` será aceito.
+
+Durante uma conversão longa podem coexistir a tabela original, a reconstrução, índices, arquivos temporários e um log para alterações concorrentes. Antes de começar, levante o tamanho real dos dados e índices e os diretórios temporários:
+
+```sql
+SELECT
+  TABLE_NAME,
+  ENGINE,
+  DATA_LENGTH,
+  INDEX_LENGTH,
+  DATA_LENGTH + INDEX_LENGTH AS TOTAL_BYTES
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = 'laboratorio_collation'
+ORDER BY TOTAL_BYTES DESC;
+
+SHOW VARIABLES WHERE Variable_name IN (
+  'datadir',
+  'tmpdir',
+  'innodb_tmpdir',
+  'innodb_online_alter_log_max_size'
+);
+```
+
+Reserve uma margem substancial de espaço além do tamanho atual e monitore tanto o filesystem de dados quanto os diretórios temporários. Uma operação longa também pode sofrer com metadata locks, transações abertas, falta de espaço, I/O, limites do log de alterações e impacto na replicação.
+
+Para tabelas realmente grandes, o roteiro mínimo é:
+
+1. fazer backup restaurável e testar a restauração;
+2. reproduzir a conversão em uma cópia representativa, com volume, índices e taxa de escrita semelhantes;
+3. medir espaço, locks, transações longas e diretórios temporários;
+4. definir janela, timeout, monitoramento e critério de interrupção;
+5. avaliar o lag de replicação e o impacto nas réplicas;
+6. validar charset, collation, linhas, índices, amostras acentuadas e leitura da aplicação depois da operação.
+
+O comando de produção só deve ser executado depois desse ensaio. Em uma tabela grande, demora e consumo de recursos são comportamentos esperados; o objetivo operacional é controlar espaço, concorrência, observabilidade e recuperação.
+
 ## Conclusões e limites
 
 O laboratório confirmou, no cenário descrito, que:
@@ -230,4 +276,6 @@ O laboratório não faz backup, não converte views e não corrige dados já cor
 - [ALTER TABLE — MariaDB Documentation](https://mariadb.com/docs/server/reference/sql-statements/data-definition/alter/alter-table)
 - [Setting Character Sets and Collations — MariaDB Documentation](https://mariadb.com/docs/server/reference/data-types/string-data-types/character-sets/setting-character-sets-and-collations)
 - [SET NAMES — MariaDB Documentation](https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/set-commands/set-names)
+- [InnoDB Online DDL — MariaDB Documentation](https://mariadb.com/docs/server/server-usage/storage-engines/innodb/innodb-online-ddl/innodb-online-ddl-overview)
+- [Online DDL operations — MySQL Documentation](https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-operations.html)
 - [Running scripts — uv](https://docs.astral.sh/uv/guides/scripts/)

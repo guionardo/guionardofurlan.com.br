@@ -213,6 +213,52 @@ uv run conversor-collation.py --help
 
 This avoids duplicating the dependency in a `requirements.txt`; it does not make the migration safe by itself.
 
+## What changes for very large tables
+
+During a charset conversion, MariaDB must transform the text values in every row. When the encoding changes, `CONVERT TO CHARACTER SET` may rebuild the table; it is not only a metadata change. The effective strategy depends on the storage engine and version. ([InnoDB Online DDL — MariaDB](https://mariadb.com/docs/server/server-usage/storage-engines/innodb/innodb-online-ddl/innodb-online-ddl-overview), [InnoDB Online DDL — MySQL](https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-operations.html))
+
+The algorithms have different costs:
+
+- `COPY` creates a new structure and copies the rows; it can consume substantial I/O and disk space.
+- `INPLACE` uses storage-engine optimizations, but does not necessarily mean that no rebuild occurs.
+- `NOCOPY` and `INSTANT` are not general alternatives for a charset conversion.
+
+In recent MariaDB versions, some scenarios may accept `ALGORITHM=COPY` with `LOCK=NONE`, allowing concurrent DML during much of the copy. This does not eliminate the rebuild or disk usage: a final phase still needs an exclusive lock. Test the algorithm, lock, engine and version combination in an environment matching production; do not assume that `ALGORITHM=INPLACE, LOCK=NONE` will be accepted.
+
+During a long conversion, the original table, the rebuild, indexes, temporary files and a log for concurrent changes may coexist. Before starting, measure the actual data and index sizes and the temporary directories:
+
+```sql
+SELECT
+  TABLE_NAME,
+  ENGINE,
+  DATA_LENGTH,
+  INDEX_LENGTH,
+  DATA_LENGTH + INDEX_LENGTH AS TOTAL_BYTES
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = 'laboratorio_collation'
+ORDER BY TOTAL_BYTES DESC;
+
+SHOW VARIABLES WHERE Variable_name IN (
+  'datadir',
+  'tmpdir',
+  'innodb_tmpdir',
+  'innodb_online_alter_log_max_size'
+);
+```
+
+Reserve a substantial margin beyond the current size and monitor both the data filesystem and temporary directories. A long operation can also be affected by metadata locks, open transactions, lack of space, I/O, change-log limits and replication impact.
+
+For very large tables, the minimum runbook is:
+
+1. take a restorable backup and test the restore;
+2. reproduce the conversion on a representative copy with similar volume, indexes and write rate;
+3. measure space, locks, long-running transactions and temporary directories;
+4. define a window, timeout, monitoring and abort criteria;
+5. assess replication lag and the impact on replicas;
+6. validate charset, collation, row counts, indexes, accented samples and application reads after the operation.
+
+Run the production command only after that rehearsal. With a large table, long execution and resource consumption are expected; the operational goal is to control space, concurrency, observability and recovery.
+
 ## Conclusions and limits
 
 In the described scenario, the lab confirmed that:
@@ -230,4 +276,6 @@ The lab does not take backups, convert views, or repair data already corrupted b
 - [ALTER TABLE — MariaDB Documentation](https://mariadb.com/docs/server/reference/sql-statements/data-definition/alter/alter-table)
 - [Setting Character Sets and Collations — MariaDB Documentation](https://mariadb.com/docs/server/reference/data-types/string-data-types/character-sets/setting-character-sets-and-collations)
 - [SET NAMES — MariaDB Documentation](https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/set-commands/set-names)
+- [InnoDB Online DDL — MariaDB Documentation](https://mariadb.com/docs/server/server-usage/storage-engines/innodb/innodb-online-ddl/innodb-online-ddl-overview)
+- [Online DDL operations — MySQL Documentation](https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-operations.html)
 - [Running scripts — uv](https://docs.astral.sh/uv/guides/scripts/)

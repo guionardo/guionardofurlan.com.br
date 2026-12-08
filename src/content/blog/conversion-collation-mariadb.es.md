@@ -213,6 +213,52 @@ uv run conversor-collation.py --help
 
 Esto evita duplicar la dependencia en un `requirements.txt`; por sí solo no convierte la migración en una operación segura.
 
+## Qué cambia en tablas realmente grandes
+
+Durante una conversión de charset, MariaDB debe transformar los valores textuales de cada fila. Cuando cambia el encoding, `CONVERT TO CHARACTER SET` puede reconstruir la tabla; no es solo un cambio de metadatos. La estrategia efectiva depende del engine y de la versión. ([InnoDB Online DDL — MariaDB](https://mariadb.com/docs/server/server-usage/storage-engines/innodb/innodb-online-ddl/innodb-online-ddl-overview), [InnoDB Online DDL — MySQL](https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-operations.html))
+
+Los algoritmos tienen costes diferentes:
+
+- `COPY` crea una estructura nueva y copia las filas; puede consumir mucho I/O y espacio en disco.
+- `INPLACE` usa optimizaciones del engine, pero no significa necesariamente que no haya reconstrucción.
+- `NOCOPY` e `INSTANT` no son alternativas generales para convertir un charset.
+
+En versiones recientes de MariaDB, algunos escenarios pueden aceptar `ALGORITHM=COPY` con `LOCK=NONE`, permitiendo DML concurrente durante buena parte de la copia. Esto no elimina la reconstrucción ni el consumo de espacio: una fase final todavía necesita un lock exclusivo. Prueba la combinación de algoritmo, lock, engine y versión en un entorno equivalente a producción; no des por hecho que se aceptará `ALGORITHM=INPLACE, LOCK=NONE`.
+
+Durante una conversión larga pueden coexistir la tabla original, la reconstrucción, los índices, archivos temporales y un log para los cambios concurrentes. Antes de comenzar, mide el tamaño real de los datos e índices y los directorios temporales:
+
+```sql
+SELECT
+  TABLE_NAME,
+  ENGINE,
+  DATA_LENGTH,
+  INDEX_LENGTH,
+  DATA_LENGTH + INDEX_LENGTH AS TOTAL_BYTES
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = 'laboratorio_collation'
+ORDER BY TOTAL_BYTES DESC;
+
+SHOW VARIABLES WHERE Variable_name IN (
+  'datadir',
+  'tmpdir',
+  'innodb_tmpdir',
+  'innodb_online_alter_log_max_size'
+);
+```
+
+Reserva un margen importante por encima del tamaño actual y monitorea tanto el filesystem de datos como los directorios temporales. Una operación larga también puede verse afectada por metadata locks, transacciones abiertas, falta de espacio, I/O, límites del log de cambios y el impacto en la replicación.
+
+Para tablas realmente grandes, el procedimiento mínimo es:
+
+1. hacer una copia de seguridad restaurable y probar la restauración;
+2. reproducir la conversión en una copia representativa, con volumen, índices y tasa de escritura similares;
+3. medir espacio, locks, transacciones largas y directorios temporales;
+4. definir ventana, timeout, monitoreo y criterios de interrupción;
+5. evaluar el lag de replicación y el impacto en las réplicas;
+6. validar charset, collation, cantidad de filas, índices, muestras acentuadas y lectura de la aplicación después de la operación.
+
+Ejecuta el comando de producción solo después de ese ensayo. En una tabla grande, la duración y el consumo de recursos son esperables; el objetivo operativo es controlar el espacio, la concurrencia, la observabilidad y la recuperación.
+
 ## Conclusiones y límites
 
 En el escenario descrito, el laboratorio confirmó que:
@@ -230,4 +276,6 @@ El laboratorio no hace copias de seguridad, no convierte views ni repara datos y
 - [ALTER TABLE — MariaDB Documentation](https://mariadb.com/docs/server/reference/sql-statements/data-definition/alter/alter-table)
 - [Setting Character Sets and Collations — MariaDB Documentation](https://mariadb.com/docs/server/reference/data-types/string-data-types/character-sets/setting-character-sets-and-collations)
 - [SET NAMES — MariaDB Documentation](https://mariadb.com/docs/server/reference/sql-statements/administrative-sql-statements/set-commands/set-names)
+- [InnoDB Online DDL — MariaDB Documentation](https://mariadb.com/docs/server/server-usage/storage-engines/innodb/innodb-online-ddl/innodb-online-ddl-overview)
+- [Online DDL operations — MySQL Documentation](https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-operations.html)
 - [Running scripts — uv](https://docs.astral.sh/uv/guides/scripts/)
