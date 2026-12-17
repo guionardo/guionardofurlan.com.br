@@ -39,6 +39,8 @@ def load_catalog(source_root: Path) -> dict:
             for field in ("sources", "siteFiles", "slugs", "descriptions", "tags"):
                 if set(entry[field]) != set(LANGS):
                     raise ValueError(f"article {entry['order']} field {field} must contain pt/en/es")
+            if "draft" in entry and not isinstance(entry["draft"], bool):
+                raise ValueError(f"article {entry['order']} field draft must be a boolean")
         return catalog
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
         raise SystemExit(f"invalid publication catalog {path}: {exc}") from exc
@@ -66,13 +68,14 @@ def existing_date(text: str | None, fallback: str) -> str:
 
 def render(entry: dict, lang: str, title: str, body: str, publish_date: str, series_key: str) -> str:
     tags = ", ".join(entry["tags"][lang])
+    draft = "true" if entry.get("draft", False) else "false"
     return f"""---
 title: {yaml_quote(title)}
 description: {yaml_quote(entry["descriptions"][lang])}
 date: {publish_date}
 slug: {entry["slugs"][lang]}
 tags: [{tags}]
-draft: false
+draft: {draft}
 lang: {lang}
 translationKey: {entry["translationKey"]}
 seriesKey: {series_key}
